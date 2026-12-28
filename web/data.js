@@ -1310,6 +1310,52 @@ var Data = (function () {
     return out;
   }
 
+  // MARK: - Continue watching: Trakt / Jellyfin progress and titles opened from here
+
+  var RECENT_KEPT = 12, CONTINUE_MAX = 12;
+
+  /** Remember a pick opened from here (newest first, once per title), the local fallback for the Continue watching tab. */
+  function noteOpened(p) {
+    if (!p || !p.id || !p.app) return;
+    var meta = p.meta || '';
+    if (p.mine === 'progress' && p.tag && meta.indexOf(p.tag) === 0) meta = meta.slice(p.tag.length).replace(/^ · /, '');
+    var item = {id: p.id, kind: p.kind, title: p.title, backdrop: p.backdrop, poster: p.poster, meta: meta,
+      app: p.app, service: p.service, source: p.source === 'jellyfin' ? undefined : p.source, detailed: true};
+    var old = stored('recent') || [], out = [item];
+    for (var i = 0; i < old.length && out.length < RECENT_KEPT; i++) {
+      var x = old[i];
+      if (!x || !x.id || !x.kind) continue;
+      if (x.kind === p.kind && String(x.id) === String(p.id)) continue;
+      out.push(x);
+    }
+    store('recent', out);
+  }
+
+  /** The Continue watching tab: Trakt / Jellyfin titles left halfway or with a next episode first, then ones opened here. */
+  function continueWatching() {
+    var out = [], seen = {}, server = jellyfinPicks() && !serverFailed();
+    for (var i = 0; i < picks.length && out.length < CONTINUE_MAX; i++) {
+      var p = picks[i];
+      if (p.mine !== 'progress' || (p.source === 'jellyfin') !== server) continue;
+      if (!p.detailed || !p.backdrop || (KIDS && !kidsOk(p))) continue;
+      if (p.source !== 'jellyfin' && !(p.app && usable(p.app))) continue;
+      if (seen[keyOf(p)]) continue;
+      seen[keyOf(p)] = true;
+      out.push(p);
+    }
+    var recent = stored('recent') || [];
+    for (var r = 0; r < recent.length && out.length < CONTINUE_MAX; r++) {
+      var x = recent[r];
+      if (!x || !x.id || !x.kind) continue;
+      var k = x.kind + ':' + x.id;
+      if (seen[k] || !x.backdrop || !x.app || !usable(x.app)) continue;
+      if (KIDS && !kidsOk(x)) continue;
+      seen[k] = true;
+      out.push(x);
+    }
+    return out;
+  }
+
   // MARK: - Formatting
 
   function fmt(v, digits) {
@@ -1375,6 +1421,8 @@ var Data = (function () {
     keyChanged: function () { KEY = Prefs.tmdbKey(); recsError = ''; failedAt = 0; refreshRecs(); changed(); },
     recsError: function () { return recsError; },
     picks: now,
+    continueWatching: continueWatching,
+    noteOpened: noteOpened,
     showcase: all,
     /** TMDB's pictures are paths, at the size asked for; TVmaze's are whole addresses, kept only at one size. */
     image: function (path, size) { return !path ? '' : path.charAt(0) === '/' ? 'https://image.tmdb.org/t/p/' + (size || 'w1280') + path : mazeImage(path); },

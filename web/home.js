@@ -439,8 +439,8 @@
       setClass(list[i], 'focus', st.zone === Z.TOP && st.top === i);
     }
     list = $('buttons').children;
-    for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.TOP && st.top === 3 + i);
-    setClass($('quotes'), 'hide', st.zone === Z.TOP && st.top >= 3);
+    for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.TOP && st.top === tabCount() + i);
+    setClass($('quotes'), 'hide', st.zone === Z.TOP && st.top >= tabCount());
     layoutCards();
     list = $('cards').children;
     for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.CARDS && st.card === i);
@@ -489,17 +489,32 @@
 
   // MARK: - Top: title, tabs, buttons, quotes
 
-  var TAB_KIND = [null, 'movie', 'tv'];
+  var TAB_KIND = [null, 'movie', 'tv', 'continue'];
+  var tabsSig = '';
+
+  /** The Continue watching tab shows when there are titles in progress or opened from here. */
+  function hasContinue() { return Data.hasKey() && Data.continueWatching().length > 0; }
+  function tabCount() { return hasContinue() ? 4 : 3; }
+
+  /** True when the tabs changed (Continue watching came or went): the caller redraws the top row. */
+  function syncTabs() {
+    var sig = (hasContinue() ? 'c' : '') + I18N.lang;
+    if (sig === tabsSig) return false;
+    tabsSig = sig;
+    return true;
+  }
 
   function renderTop() {
     $('title').textContent = tr('For You');
     var tabs = $('tabs');
     tabs.innerHTML = '';
     var names = [tr('Explore'), tr('Movies'), tr('Shows')];
-    for (var i = 0; i < 3; i++) {
+    if (hasContinue()) names.push(tr('Continue watching'));
+    for (var i = 0; i < names.length; i++) {
       var t = el('button', 'tab', tabs, names[i]);
       hover(t, Z.TOP, i);
     }
+    tabsSig = (hasContinue() ? 'c' : '') + I18N.lang;
     var buttons = $('buttons');
     buttons.innerHTML = '';
     var own = boxKey() !== 'live';
@@ -508,7 +523,7 @@
       var r = el('button', 'round' + (b === 2 ? ' last' : ''), buttons);
       sym(defs[b][0], r);
       el('div', 'tip', r, defs[b][1]);
-      hover(r, Z.TOP, 3 + b);
+      hover(r, Z.TOP, tabCount() + b);
     }
     buttonsRoom = -1;
     placeButtons();
@@ -550,16 +565,18 @@
     // TVmaze's picks (no TMDB key) are one list of shows: "Shows" stands alone as its name, and no tab takes focus.
     var only = !Prefs.topClock() && Data.showsOnly();
     if (!Data.hasKey() && st.tab !== (only ? 2 : 0)) { st.tab = only ? 2 : 0; st.card = 0; }
-    var list = Prefs.topClock() ? [] : Data.picks(TAB_KIND[st.tab]);
+    if (st.tab >= tabCount()) { st.tab = 0; st.card = 0; }
+    var kind = TAB_KIND[st.tab];
+    var list = Prefs.topClock() ? [] : (kind === 'continue' ? Data.continueWatching() : Data.picks(kind));
     var holder = $('cards');
     setClass(body, 'no-picks', !list.length);
     placeButtons();   // the small clock comes and goes with the picks
     setClass(body, 'no-key', !tabsOn() && !only);   // as on Android: no title or tabs that could never show anything
     setClass(body, 'shows-only', only);
-    if (!tabsOn() && st.zone === Z.TOP && st.top < 3) st.top = 3;
+    if (!tabsOn() && st.zone === Z.TOP && st.top < tabCount()) st.top = tabCount();
     var same = list.length === cards.length;
     // The poster's address too: a style picked in Posters with ratings changes it for the same picks.
-    for (var i = 0; same && i < list.length; i++) same = list[i].id === cards[i].id && list[i].backdrop === cards[i].backdrop && list[i].meta === cards[i].meta && Data.poster(list[i], 'w342') === cardArt[i];
+    for (var i = 0; same && i < list.length; i++) same = list[i].id === cards[i].id && list[i].kind === cards[i].kind && list[i].backdrop === cards[i].backdrop && list[i].meta === cards[i].meta && Data.poster(list[i], 'w342') === cardArt[i];
     if (same && holder.children.length === list.length) return;
     cards = list;
     cardArt = [];
@@ -1775,6 +1792,7 @@
    */
   function openTarget(p, target) {
     if (!target) return;
+    Data.noteOpened(p);
     if (target.params || !p || !TV.takesTitle(p.app)) { launcher(target.app.id, target.app.title, target.params)(); return; }
     var mine = p.kind + ':' + p.id;
     if (lookingUp === mine) return;   // OK again while Watchmode answers (up to 4 s): one lookup, one launch
@@ -1868,9 +1886,9 @@
   function activate() {
     switch (st.zone) {
       case Z.TOP:
-        if (st.top < 3) return;
-        if (st.top === 3) { var box2 = boxTV(); if (box2) launcher(box2.id, boxLabel())(); }
-        else if (st.top === 4) { st.zone = Z.SHELF; openDrawer(); st.drawer = firstPort(); updateFocus(); }
+        if (st.top < tabCount()) return;
+        if (st.top === tabCount()) { var box2 = boxTV(); if (box2) launcher(box2.id, boxLabel())(); }
+        else if (st.top === tabCount() + 1) { st.zone = Z.SHELF; openDrawer(); st.drawer = firstPort(); updateFocus(); }
         else openSettings();
         return;
       case Z.CARDS:
@@ -1931,20 +1949,21 @@
         else if (dy > 0) { openDrawer(); return; }
         else if (dy < 0) {
           if (cards.length) { st.zone = Z.CARDS; st.card = nearest(cardNodes, centerX(tiles[st.shelf])); }
-          else { st.zone = Z.TOP; st.top = tabsOn() ? st.tab : 3; }
+          else { st.zone = Z.TOP; st.top = tabsOn() ? st.tab : tabCount(); }
         }
         break;
       case Z.CARDS:
         if (dx) st.card = Math.max(0, Math.min(cards.length - 1, st.card + dx));
-        else if (dy < 0) { st.zone = Z.TOP; st.top = tabsOn() ? st.tab : 3; }   // TVmaze's picks have no tabs
+        else if (dy < 0) { st.zone = Z.TOP; st.top = tabsOn() ? st.tab : tabCount(); }   // TVmaze's picks have no tabs
         else if (shelf.length) { st.zone = Z.SHELF; st.shelf = nearest(tiles, centerX(cardNodes[st.card])); }
         break;
       case Z.TOP:
+        var n = tabCount();
         if (dx) {
-          st.top = Math.max(tabsOn() ? 0 : 3, Math.min(5, st.top + dx));   // without the picks the tabs can't hold focus
-          if (st.top < 3) selectTab(st.top);   // as on Apple TV: focusing a tab selects it
+          st.top = Math.max(tabsOn() ? 0 : n, Math.min(n + 2, st.top + dx));   // without the picks the tabs can't hold focus
+          if (st.top < n) selectTab(st.top);   // as on Apple TV: focusing a tab selects it
         } else if (dy > 0) {
-          if (cards.length) { st.zone = Z.CARDS; st.card = Math.min(cards.length - 1, st.top < 3 ? 0 : cards.length - 1); }
+          if (cards.length) { st.zone = Z.CARDS; st.card = Math.min(cards.length - 1, st.top < n ? 0 : cards.length - 1); }
           else st.zone = Z.SHELF;
         }
         break;
@@ -2008,10 +2027,10 @@
       if (saverOn || (sheetOpen() !== (zone === Z.APPS || zone === Z.SETTINGS || zone === Z.EDIT || zone === Z.LANG || zone === Z.CITY || zone === Z.KEY || zone === Z.ABOUT))) return;
       if (zone === Z.DRAWER && st.zone !== Z.DRAWER) return;
       if (zone !== Z.DRAWER && st.zone === Z.DRAWER && zone !== Z.SHELF) return;
-      if (zone === Z.TOP && index < 3 && !tabsOn()) return;   // the tabs are hidden without the picks
+      if (zone === Z.TOP && index < tabCount() && !tabsOn()) return;   // the tabs are hidden without the picks
       if (zone === Z.SHELF && st.zone === Z.DRAWER) closeDrawer();
       st.zone = zone;
-      if (zone === Z.TOP) { st.top = index; if (index < 3) selectTab(index); }
+      if (zone === Z.TOP) { st.top = index; if (index < tabCount()) selectTab(index); }
       else if (zone === Z.CARDS) st.card = index;
       else if (zone === Z.SHELF) st.shelf = index;
       else if (zone === Z.DRAWER) st.drawer = index;
@@ -2258,12 +2277,14 @@
     st.zone = Z.SHELF;
     st.shelf = 0;
     st.card = 0;
+    if (syncTabs()) renderTop();
     selectTab(0);
     updateFocus();
     restInDrawer();   // drawer_first: out again at once, not only after the TV lists its apps
   }
 
   Data.onChange(function () {
+    if (syncTabs()) renderTop();
     renderQuotes();
     renderCards();
     renderPanels();
@@ -2309,7 +2330,7 @@
     idleAt = Date.now();
     TV.noteChannel();   // back from the viewer: the antenna channel it played, for Live TV
     if (TV.name === 'tizen') { renderClock(); checkNight(); applyDim(); }   // what resting() left as it was
-    loadApps(function () { renderShelf(); renderDrawer(); updateFocus(); Data.refresh(); });
+    loadApps(function () { if (syncTabs()) renderTop(); renderCards(); renderShelf(); renderDrawer(); updateFocus(); Data.refresh(); });
   });
 
   I18N.set(Prefs.language());

@@ -1102,7 +1102,12 @@ To end it at once: `adb shell pkill -f 'freemytv-volum[e]'` and `adb shell rm -f
   Android belongs there too. Text: the same catalogues as Android, packed into `i18n.js` by `tools/webapp.py` (only
   the keys `web/` uses): `tr('Live TV')`, `trf('{n} min ago', {n: 12})`, `plural('plural|…', n)` and
   `formatDate('format|h:mm a', at)` (the catalogue's SimpleDateFormat pattern, written by `web/strings.js`), and
-  `tools/translate.py` reads those calls too. Built without a city (`--generic`), `web/zones.js`
+  `tools/translate.py` reads those calls too. On LG and Samsung, a *Continue watching* tab (the existing string, after
+  Shows) shows when `Data.continueWatching()` has something: Trakt's and Jellyfin's `mine: 'progress'` picks first
+  (with their `Continue: S… E…` / `Up next: S… E…` tags), then titles opened from here (`Data.noteOpened` in
+  `openTarget`, kept in `fmtv.recent`: the 12 newest, once per title, no times). LG's native apps don't expose their
+  watch history, so without Trakt or Jellyfin the tab only has the titles opened from Free My TV, not the episode.
+  The tabs' button indexes follow `tabCount()`; returning to Home refreshes the tabs and cards. Built without a city (`--generic`), `web/zones.js`
   (`tools/make_zones.py`, from the tz database) turns the TV's time zone into the city, the currency and the region.
   `tools/webapp.py` is what both builds share. Preview: `python3 webos/build.py --preview` (or `tizen/build.py`), then
   open `out/webos/index.html` in a browser (a stand-in lists sample apps).
